@@ -22,7 +22,7 @@ import { AuthModal } from "../components/AuthModal.tsx";
 import { Confetti } from "../components/Confetti.tsx";
 import { AchievementToastStack } from "../components/AchievementToast.tsx";
 import { AchievementsModal } from "../components/AchievementsModal.tsx";
-import { getDailyPuzzle, getRandomPuzzle, todayUtc, msUntilNextPuzzle, nextBestWord, type Puzzle, type WordLength } from "../lib/ladder.ts";
+import { getDailyPuzzle, getRandomPuzzle, getLinkPuzzle, todayUtc, msUntilNextPuzzle, nextBestWord, type Puzzle, type WordLength } from "../lib/ladder.ts";
 import { localSave, type DailyProgress } from "../lib/localSave.ts";
 import { submitScore, ensureProfile } from "../lib/leaderboard.ts";
 import { supabase, ensureSession, currentUser, withTimeout, BOOT_STEP_MS } from "../lib/supabase.ts";
@@ -30,7 +30,11 @@ import { useElapsed, formatTime, formatCountdown } from "../hooks/useTimer.ts";
 import { ACHIEVEMENTS, diffNewlyUnlocked, type Achievement } from "../data/achievements.ts";
 import { buildShareText, shareResult } from "../lib/share.ts";
 
-type Mode = "daily" | "unlimited";
+type Mode = "daily" | "unlimited" | "link";
+
+/** A ladder opened from a link, such as a BGameWorld Pin or post (?from=ship&to=boat). Someone who tapped
+ *  "turn SHIP into BOAT" gets that ladder first, then today's. */
+const LINK: Puzzle | null = typeof window === "undefined" ? null : getLinkPuzzle(new URLSearchParams(window.location.search));
 type Phase = "auth_checking" | "choice" | "ready";
 
 /** Shown once per browser session — a returning guest isn't re-prompted on
@@ -83,7 +87,7 @@ export const GamePage: React.FC = () => {
   const [hasProfile, setHasProfile] = useState(false);
   const [showAuth, setShowAuth] = useState(false);
 
-  const [mode, setMode] = useState<Mode>("daily");
+  const [mode, setMode] = useState<Mode>(LINK ? "link" : "daily");
   const [save, setSave] = useState(() => localSave.get());
   const [today] = useState(() => todayUtc());
   const [daily] = useState(() => getDailyPuzzle(today));
@@ -111,6 +115,17 @@ export const GamePage: React.FC = () => {
   const dailyRunning = !!progress && !dailyDone && phase === "ready";
   const dailyElapsed = useElapsed(progress?.startedAt ?? null, dailyRunning);
   const dailyTime = dailyDone ? (progress!.finishedMs as number) : dailyElapsed;
+
+  // The ladder from a link lives in memory only, like Classic Unlimited. Hints are free.
+  const [lWords, setLWords] = useState<string[]>([]);
+  const [lHintAt, setLHintAt] = useState<number[]>([]);
+  const [lHints, setLHints] = useState(0);
+  const [lGaveUp, setLGaveUp] = useState(false);
+  const [lStartedAt] = useState<number>(() => Date.now());
+  const [lFinishedMs, setLFinishedMs] = useState<number | null>(null);
+  const linkDone = lFinishedMs !== null || lGaveUp;
+  const linkElapsed = useElapsed(lStartedAt, mode === "link" && !linkDone);
+  const linkTime = lFinishedMs ?? linkElapsed;
 
   const unlimitedDone = uFinishedMs !== null || uGaveUp;
   const unlimitedElapsed = useElapsed(uStartedAt, mode === "unlimited" && !unlimitedDone && save.unlockedUnlimited);
@@ -310,6 +325,44 @@ export const GamePage: React.FC = () => {
     if (next) addUnlimitedWord(next, true);
   };
 
+  // ---- A ladder from a link ------------------------------------------------
+
+  const addLinkWord = (word: string, viaHint = false) => {
+    if (!LINK) return;
+    const words = [...lWords, word];
+    setLWords(words);
+    if (viaHint) {
+      setLHintAt((h) => [...h, words.length - 1]);
+      setLHints((h) => h + 1);
+    }
+    if (word === LINK.target) {
+      setLFinishedMs(Math.max(1, Date.now() - lStartedAt));
+      setShowConfetti(true);
+      setTimeout(() => setShowConfetti(false), 1800);
+      // Counts as a finished game in BGameWorld's stats (not as today's ladder). "quiet": no "play next"
+      // card, because the next step here is today's ladder.
+      window.dispatchEvent(new CustomEvent("bgw:finished", { detail: { game: "ladderlink", quiet: true } }));
+    }
+  };
+
+  const undoLink = () => {
+    const words = lWords.slice(0, -1);
+    setLWords(words);
+    setLHintAt((h) => h.filter((i) => i < words.length));
+  };
+
+  const hintLink = () => {
+    if (!LINK) return;
+    const from = lWords.length ? lWords[lWords.length - 1] : LINK.start;
+    const next = nextBestWord(from, LINK.target, LINK.length, [LINK.start, ...lWords]);
+    if (next) addLinkWord(next, true);
+  };
+
+  const goDaily = () => {
+    setMode("daily");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
   const handleUnlock = () => {
     // Stub — no payment processor wired up yet. Replace with a real
     // server-verified purchase flow before this ever ships.
@@ -332,8 +385,8 @@ export const GamePage: React.FC = () => {
     return <AuthModal currentDisplayName={displayName} onResolved={handleAuthResolved} />;
   }
 
-  const showTimer = mode === "daily" ? !!progress : !locked;
-  const timerValue = mode === "daily" ? dailyTime : unlimitedTime;
+  const showTimer = mode === "daily" ? !!progress : mode === "link" ? true : !locked;
+  const timerValue = mode === "daily" ? dailyTime : mode === "link" ? linkTime : unlimitedTime;
   const modalOpen = showAuth || showAchievements;
 
   return (
@@ -361,6 +414,17 @@ export const GamePage: React.FC = () => {
       {showAuth && <AuthModal currentDisplayName={displayName} onResolved={handleAuthResolved} />}
 
       <div className="flex items-center gap-1 p-1 bg-surface border border-rule rounded-lg">
+        {LINK && (
+          <button
+            type="button"
+            onClick={() => setMode("link")}
+            className={`px-3 py-1.5 rounded-md text-sm font-medium font-mono transition-colors ${
+              mode === "link" ? "bg-correct text-white" : "text-muted hover:text-white"
+            }`}
+          >
+            {LINK.start.toUpperCase()} → {LINK.target.toUpperCase()}
+          </button>
+        )}
         <button
           type="button"
           onClick={() => setMode("daily")}
@@ -396,6 +460,61 @@ export const GamePage: React.FC = () => {
             </button>
           </div>
         )}
+        {mode === "link" && LINK && !linkDone && (
+          <>
+            <p className="w-full text-center text-sm text-muted -mb-2">
+              The ladder you tapped: climb from <span className="text-paper font-mono">{LINK.start.toUpperCase()}</span> to{" "}
+              <span className="text-paper font-mono">{LINK.target.toUpperCase()}</span> in {LINK.par} moves. Hints are free.
+            </p>
+            <LadderBoard
+              key={LINK.id}
+              puzzle={LINK}
+              words={lWords}
+              hintAt={lHintAt}
+              hints={lHints}
+              active={!modalOpen}
+              onAdd={(w) => addLinkWord(w)}
+              onUndo={undoLink}
+              onHint={hintLink}
+              hintLabel="Hint"
+              onShowRoute={() => setLGaveUp(true)}
+            />
+          </>
+        )}
+
+        {mode === "link" && LINK && linkDone && (
+          <section className="w-full bg-surface border border-rule rounded-xl p-6 text-center space-y-4 animate-rise-in">
+            {lFinishedMs !== null ? (
+              <>
+                <p className="text-xs font-mono text-muted uppercase tracking-wide">
+                  {LINK.start.toUpperCase()} → {LINK.target.toUpperCase()} · climbed in {formatTime(lFinishedMs)}
+                </p>
+                <p className="font-mono text-3xl text-correct">
+                  {lWords.length} moves <span className="text-base text-muted">· par {LINK.par}</span>
+                </p>
+                {lHints > 0 && (
+                  <p className="text-xs text-muted">
+                    with {lHints} hint{lHints === 1 ? "" : "s"}
+                  </p>
+                )}
+                <p className="text-xs font-mono text-muted uppercase tracking-wide pt-2">A shortest route</p>
+              </>
+            ) : (
+              <p className="text-xs font-mono text-muted uppercase tracking-wide">A shortest route</p>
+            )}
+            <RouteLine route={LINK.route} />
+            <button
+              type="button"
+              onClick={goDaily}
+              className="inline-flex items-center justify-center gap-2 w-full max-w-xs py-3 rounded-lg bg-correct hover:bg-correct-dim text-white font-medium transition-colors"
+            >
+              <Play className="w-4 h-4" />
+              Now try today's ladder
+            </button>
+            <p className="text-xs text-muted">A new ladder every day, free. Same rules: one letter at a time.</p>
+          </section>
+        )}
+
         {mode === "daily" && !progress && (
           <section className="w-full bg-surface border border-rule rounded-xl p-6 text-center space-y-5 animate-rise-in">
             <div className="space-y-1.5">

@@ -143,6 +143,21 @@ export function getRandomPuzzle(length: WordLength): Puzzle {
   return buildPuzzle(seed, length, makeRng(seed));
 }
 
+/** A ladder from a link, such as a BGameWorld Pin or post: `?from=ship&to=boat`. Null unless both are real
+ *  words of the same length (4 or 5) joined by a route of 2 to 8 moves through everyday words, so a bad or
+ *  edited link just opens the daily ladder. */
+export function getLinkPuzzle(params: URLSearchParams): Puzzle | null {
+  const from = (params.get("from") ?? "").trim().toLowerCase();
+  const to = (params.get("to") ?? "").trim().toLowerCase();
+  if (!/^[a-z]{4,5}$/.test(from) || from.length !== to.length || from === to) return null;
+  const length = from.length as WordLength;
+  const w = web(length);
+  if (!w.valid.has(from) || !w.valid.has(to)) return null;
+  const route = w.shortestRoute(from, to);
+  if (!route || route.length - 1 < 2 || route.length - 1 > 8) return null;
+  return { id: `link:${from}-${to}`, length, start: from, target: to, par: route.length - 1, route };
+}
+
 export type StepError = "length" | "not_word" | "one_letter" | "used";
 
 export const STEP_ERROR_TEXT: Record<StepError, string> = {
