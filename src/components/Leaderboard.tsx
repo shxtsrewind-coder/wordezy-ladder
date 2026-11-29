@@ -53,7 +53,7 @@ export const Leaderboard: React.FC<{
     }`;
 
   return (
-    <div className="w-full bg-surface border border-rule rounded-xl p-4">
+    <div id="leaderboard" className="scroll-mt-24 w-full bg-surface border border-rule rounded-xl p-4">
       <div className="flex items-center gap-1 mb-3">
         <button type="button" onClick={() => setTab("today")} className={tabClass(tab === "today")}>
           <Trophy className="w-3.5 h-3.5" />
