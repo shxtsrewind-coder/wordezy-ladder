@@ -512,6 +512,14 @@ export const GamePage: React.FC = () => {
               Now try today's ladder
             </button>
             <p className="text-xs text-muted">A new ladder every day, free. Same rules: one letter at a time.</p>
+            {/* bgameworld.com/account.js puts its join form here for guests (email, then a code); members see nothing */}
+            <div
+              className="w-full text-left"
+              data-bgw-join=""
+              data-place="ladder_link"
+              data-title="Save your progress: join free"
+              data-why="Your own profile and badges, a spot on the leaderboards, and your streak on every device. Free, no password."
+            />
           </section>
         )}
 
