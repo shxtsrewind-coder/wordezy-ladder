@@ -11,6 +11,7 @@ import {
   Footprints,
   Keyboard,
   Route,
+  UserPlus,
 } from "lucide-react";
 import { LadderBoard } from "../components/LadderBoard.tsx";
 import { Leaderboard } from "../components/Leaderboard.tsx";
@@ -432,12 +433,24 @@ export const GamePage: React.FC = () => {
               Now try today's ladder
             </button>
             <p className="text-xs text-muted">A new ladder every day, free. Same rules: one letter at a time.</p>
-            {/* bgameworld.com/account.js puts its join form here for guests (email, then a code); members see nothing */}
+            {/* bgameworld.com/account.js puts its join form here for guests: the daily puzzle email (email, then a code); members see nothing */}
             <div
               className="w-full text-left"
               data-bgw-join=""
               data-place="ladder_link"
+              data-offer="daily"
             />
+            {/* Most of these players came from a Pin: one tap to follow, so they see tomorrow's puzzles too */}
+            <a
+              href="https://bgameworld.com/go/pinterest"
+              target="_blank"
+              rel="noopener"
+              className="inline-flex items-center justify-center gap-2 w-full max-w-xs py-2.5 rounded-lg border border-rule text-sm font-medium hover:bg-surface transition-colors"
+            >
+              <UserPlus className="w-4 h-4" />
+              Follow BGameWorld on Pinterest
+            </a>
+            <p className="text-xs text-muted -mt-2">New puzzle Pins every day.</p>
           </section>
         )}
 
