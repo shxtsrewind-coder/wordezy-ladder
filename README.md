@@ -5,7 +5,7 @@ A daily word-ladder game for [bgameworld.com](https://bgameworld.com), alongside
 Every day there's one ladder: climb from a 4-letter start word to a 4-letter target by changing one letter at a time, and every step must be a real word. Each ladder has a par (the fewest moves possible, 4 to 6). Everyone gets the same ladder; it's generated from the date, so nothing has to be fetched.
 
 - **Daily**: free, one ladder a day. The clock starts when the player presses Play and survives a reload, and a finished ladder can't be replayed. Undo is free; a hint fills in the best next word but costs an extra move. Results share as a spoiler-free grid.
-- **Classic Unlimited**: endless ladders in 4 or 5 letters, with free hints and a "Show route" button. Gated behind a one-time $2 unlock, which is a stub until payments are set up (same as the other games).
+- **A ladder from a link**: `?from=ship&to=boat` opens that exact ladder first (BGameWorld Pins and posts use it), with free hints and a "Show route" button, then offers today's.
 - **Leaderboard**: same Supabase project and account system as the other Wordezy games. Ranked by fewest moves, then time. Only a player's first finish each day counts.
 - **Achievements, streaks, best time**: stored on the device.
 

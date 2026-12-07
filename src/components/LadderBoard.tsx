@@ -21,7 +21,7 @@ interface Props {
   onUndo: () => void;
   onHint: () => void;
   hintLabel: string;
-  /** Unlimited only: reveal a shortest route and end this ladder. */
+  /** Ladders from a link only: reveal a shortest route and end this ladder. */
   onShowRoute?: () => void;
 }
 

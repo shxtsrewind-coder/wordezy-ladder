@@ -4,7 +4,7 @@ import { makeRng } from "./rng.ts";
 export type WordLength = 4 | 5;
 
 export interface Puzzle {
-  /** UTC date for the daily ladder, or a unique seed for an Unlimited one. */
+  /** UTC date for the daily ladder, or link:<from>-<to> for a ladder from a link. */
   id: string;
   length: WordLength;
   start: string;
@@ -135,12 +135,6 @@ function buildPuzzle(id: string, length: WordLength, rng: () => number): Puzzle 
 /** The same ladder for every player on a given UTC day. Always 4 letters. */
 export function getDailyPuzzle(date: string = todayUtc()): Puzzle {
   return buildPuzzle(date, 4, makeRng(`ladder:daily:${date}`));
-}
-
-/** Classic Unlimited: a fresh ladder of the chosen length every time. */
-export function getRandomPuzzle(length: WordLength): Puzzle {
-  const seed = `ladder:random:${length}:${Date.now()}:${Math.random()}`;
-  return buildPuzzle(seed, length, makeRng(seed));
 }
 
 /** A ladder from a link, such as a BGameWorld Pin or post: `?from=ship&to=boat`. Null unless both are real

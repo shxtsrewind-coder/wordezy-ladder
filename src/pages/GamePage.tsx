@@ -1,8 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
-  Lock,
-  Sparkles,
-  RefreshCw,
   Flame,
   Timer as TimerIcon,
   WifiOff,
@@ -22,7 +19,7 @@ import { AuthModal } from "../components/AuthModal.tsx";
 import { Confetti } from "../components/Confetti.tsx";
 import { AchievementToastStack } from "../components/AchievementToast.tsx";
 import { AchievementsModal } from "../components/AchievementsModal.tsx";
-import { getDailyPuzzle, getRandomPuzzle, getLinkPuzzle, todayUtc, msUntilNextPuzzle, nextBestWord, type Puzzle, type WordLength } from "../lib/ladder.ts";
+import { getDailyPuzzle, getLinkPuzzle, todayUtc, msUntilNextPuzzle, nextBestWord, type Puzzle } from "../lib/ladder.ts";
 import { localSave, type DailyProgress } from "../lib/localSave.ts";
 import { submitScore, ensureProfile } from "../lib/leaderboard.ts";
 import { supabase, ensureSession, currentUser, withTimeout, BOOT_STEP_MS } from "../lib/supabase.ts";
@@ -30,7 +27,7 @@ import { useElapsed, formatTime, formatCountdown } from "../hooks/useTimer.ts";
 import { ACHIEVEMENTS, diffNewlyUnlocked, type Achievement } from "../data/achievements.ts";
 import { buildShareText, shareResult } from "../lib/share.ts";
 
-type Mode = "daily" | "unlimited" | "link";
+type Mode = "daily" | "link";
 
 /** A ladder opened from a link, such as a BGameWorld Pin or post (?from=ship&to=boat). Someone who tapped
  *  "turn SHIP into BOAT" gets that ladder first, then today's. */
@@ -100,23 +97,13 @@ export const GamePage: React.FC = () => {
   const [showConfetti, setShowConfetti] = useState(false);
   const [shareState, setShareState] = useState<"idle" | "shared" | "copied" | "failed">("idle");
 
-  // Classic Unlimited lives in memory only — every ladder is fresh anyway.
-  const [uLength, setULength] = useState<WordLength>(() => localSave.get().lastUnlimitedLength);
-  const [unlimited, setUnlimited] = useState<Puzzle>(() => getRandomPuzzle(localSave.get().lastUnlimitedLength));
-  const [uWords, setUWords] = useState<string[]>([]);
-  const [uHintAt, setUHintAt] = useState<number[]>([]);
-  const [uHints, setUHints] = useState(0);
-  const [uGaveUp, setUGaveUp] = useState(false);
-  const [uStartedAt, setUStartedAt] = useState<number>(() => Date.now());
-  const [uFinishedMs, setUFinishedMs] = useState<number | null>(null);
-
   const progress: DailyProgress | null = save.daily && save.daily.date === today ? save.daily : null;
   const dailyDone = !!progress && progress.finishedMs !== null;
   const dailyRunning = !!progress && !dailyDone && phase === "ready";
   const dailyElapsed = useElapsed(progress?.startedAt ?? null, dailyRunning);
   const dailyTime = dailyDone ? (progress!.finishedMs as number) : dailyElapsed;
 
-  // The ladder from a link lives in memory only, like Classic Unlimited. Hints are free.
+  // The ladder from a link lives in memory only. Hints are free.
   const [lWords, setLWords] = useState<string[]>([]);
   const [lHintAt, setLHintAt] = useState<number[]>([]);
   const [lHints, setLHints] = useState(0);
@@ -126,10 +113,6 @@ export const GamePage: React.FC = () => {
   const linkDone = lFinishedMs !== null || lGaveUp;
   const linkElapsed = useElapsed(lStartedAt, mode === "link" && !linkDone);
   const linkTime = lFinishedMs ?? linkElapsed;
-
-  const unlimitedDone = uFinishedMs !== null || uGaveUp;
-  const unlimitedElapsed = useElapsed(uStartedAt, mode === "unlimited" && !unlimitedDone && save.unlockedUnlimited);
-  const unlimitedTime = uFinishedMs ?? unlimitedElapsed;
 
   const submitDaily = useCallback(
     (steps: number, hints: number, timeMs: number) => {
@@ -284,47 +267,6 @@ export const GamePage: React.FC = () => {
     setTimeout(() => setShareState("idle"), 2200);
   };
 
-  // ---- Classic Unlimited ---------------------------------------------------
-
-  const newUnlimited = (length: WordLength = uLength) => {
-    setUnlimited(getRandomPuzzle(length));
-    setUWords([]);
-    setUHintAt([]);
-    setUHints(0);
-    setUGaveUp(false);
-    setUStartedAt(Date.now());
-    setUFinishedMs(null);
-  };
-
-  const pickLength = (length: WordLength) => {
-    if (length === uLength) return;
-    setULength(length);
-    setSave(localSave.setLastUnlimitedLength(length));
-    newUnlimited(length);
-  };
-
-  const addUnlimitedWord = (word: string, viaHint = false) => {
-    const words = [...uWords, word];
-    setUWords(words);
-    if (viaHint) {
-      setUHintAt((h) => [...h, words.length - 1]);
-      setUHints((h) => h + 1);
-    }
-    if (word === unlimited.target) setUFinishedMs(Math.max(1, Date.now() - uStartedAt));
-  };
-
-  const undoUnlimited = () => {
-    const words = uWords.slice(0, -1);
-    setUWords(words);
-    setUHintAt((h) => h.filter((i) => i < words.length));
-  };
-
-  const hintUnlimited = () => {
-    const from = uWords.length ? uWords[uWords.length - 1] : unlimited.start;
-    const next = nextBestWord(from, unlimited.target, unlimited.length, [unlimited.start, ...uWords]);
-    if (next) addUnlimitedWord(next, true);
-  };
-
   // ---- A ladder from a link ------------------------------------------------
 
   const addLinkWord = (word: string, viaHint = false) => {
@@ -363,14 +305,6 @@ export const GamePage: React.FC = () => {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const handleUnlock = () => {
-    // Stub — no payment processor wired up yet. Replace with a real
-    // server-verified purchase flow before this ever ships.
-    alert("Payments aren't set up yet — Classic Unlimited will unlock for $2 once that's wired in.");
-  };
-
-  const locked = mode === "unlimited" && !save.unlockedUnlimited;
-
   // ---- Screens -------------------------------------------------------------
 
   if (phase === "auth_checking") {
@@ -385,8 +319,8 @@ export const GamePage: React.FC = () => {
     return <AuthModal currentDisplayName={displayName} onResolved={handleAuthResolved} />;
   }
 
-  const showTimer = mode === "daily" ? !!progress : mode === "link" ? true : !locked;
-  const timerValue = mode === "daily" ? dailyTime : mode === "link" ? linkTime : unlimitedTime;
+  const showTimer = mode === "daily" ? !!progress : true;
+  const timerValue = mode === "daily" ? dailyTime : linkTime;
   const modalOpen = showAuth || showAchievements;
 
   return (
@@ -413,8 +347,8 @@ export const GamePage: React.FC = () => {
       {showAchievements && <AchievementsModal save={save} onClose={() => setShowAchievements(false)} />}
       {showAuth && <AuthModal currentDisplayName={displayName} onResolved={handleAuthResolved} />}
 
-      <div className="flex items-center gap-1 p-1 bg-surface border border-rule rounded-lg">
-        {LINK && (
+      {LINK && (
+        <div className="flex items-center gap-1 p-1 bg-surface border border-rule rounded-lg">
           <button
             type="button"
             onClick={() => setMode("link")}
@@ -424,31 +358,17 @@ export const GamePage: React.FC = () => {
           >
             {LINK.start.toUpperCase()} → {LINK.target.toUpperCase()}
           </button>
-        )}
-        <button
-          type="button"
-          onClick={() => setMode("daily")}
-          className={`px-4 py-1.5 rounded-md text-sm font-medium transition-colors ${
-            mode === "daily" ? "bg-correct text-white" : "text-muted hover:text-white"
-          }`}
-        >
-          Daily
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            // Start an untouched ladder's clock when the player actually opens it.
-            if (mode !== "unlimited" && uWords.length === 0 && uHints === 0) setUStartedAt(Date.now());
-            setMode("unlimited");
-          }}
-          className={`flex items-center gap-1.5 px-4 py-1.5 rounded-md text-sm font-medium transition-colors ${
-            mode === "unlimited" ? "bg-correct text-white" : "text-muted hover:text-white"
-          }`}
-        >
-          {!save.unlockedUnlimited && <Lock className="w-3.5 h-3.5" />}
-          Classic Unlimited
-        </button>
-      </div>
+          <button
+            type="button"
+            onClick={() => setMode("daily")}
+            className={`px-4 py-1.5 rounded-md text-sm font-medium transition-colors ${
+              mode === "daily" ? "bg-correct text-white" : "text-muted hover:text-white"
+            }`}
+          >
+            Daily
+          </button>
+        </div>
+      )}
 
       <main className="w-full max-w-xl flex flex-col items-center gap-6">
         {offline && (
@@ -517,8 +437,6 @@ export const GamePage: React.FC = () => {
               className="w-full text-left"
               data-bgw-join=""
               data-place="ladder_link"
-              data-title="Save your progress: join free"
-              data-why="Your own profile and badges, a spot on the leaderboards, and your streak on every device. Free, no password."
             />
           </section>
         )}
@@ -598,84 +516,6 @@ export const GamePage: React.FC = () => {
           </>
         )}
 
-        {locked && (
-          <section className="w-full max-w-sm bg-surface border border-rule rounded-xl p-6 text-center space-y-4 mt-4">
-            <div className="w-12 h-12 rounded-full bg-present-soft border border-present-dim/50 flex items-center justify-center text-present mx-auto">
-              <Sparkles className="w-6 h-6" />
-            </div>
-            <div>
-              <h2 className="font-display font-semibold text-lg">Classic Unlimited</h2>
-              <p className="text-sm text-muted mt-1.5">
-                Unlock endless ladders in 4 or 5 letters — free hints, see the best route any time, play as many as you want.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={handleUnlock}
-              className="w-full py-2.5 px-4 rounded-md bg-correct hover:bg-correct-dim text-white font-medium text-sm transition-colors"
-            >
-              Unlock for $2
-            </button>
-          </section>
-        )}
-
-        {mode === "unlimited" && !locked && (
-          <div className="flex items-center gap-1 p-1 bg-surface border border-rule rounded-lg -mt-1" role="group" aria-label="Word length">
-            {([4, 5] as WordLength[]).map((len) => (
-              <button
-                key={len}
-                type="button"
-                onClick={() => pickLength(len)}
-                className={`px-3.5 py-1 rounded-md text-xs font-medium transition-colors ${
-                  uLength === len ? "bg-present text-ink" : "text-muted hover:text-white"
-                }`}
-              >
-                {len} letters
-              </button>
-            ))}
-          </div>
-        )}
-
-        {mode === "unlimited" && !locked && !unlimitedDone && (
-          <LadderBoard
-            key={unlimited.id}
-            puzzle={unlimited}
-            words={uWords}
-            hintAt={uHintAt}
-            hints={uHints}
-            active={!modalOpen}
-            onAdd={(w) => addUnlimitedWord(w)}
-            onUndo={undoUnlimited}
-            onHint={hintUnlimited}
-            hintLabel="Hint"
-            onShowRoute={() => setUGaveUp(true)}
-          />
-        )}
-
-        {mode === "unlimited" && !locked && unlimitedDone && (
-          <section className="w-full bg-surface border border-rule rounded-xl p-6 text-center space-y-4 animate-rise-in">
-            {uGaveUp && uFinishedMs === null ? (
-              <p className="text-xs font-mono text-muted uppercase tracking-wide">A shortest route</p>
-            ) : (
-              <>
-                <p className="text-xs font-mono text-muted uppercase tracking-wide">Climbed in {formatTime(uFinishedMs ?? 0)}</p>
-                <p className="font-mono text-3xl text-correct">
-                  {uWords.length + uHints} moves <span className="text-base text-muted">· par {unlimited.par}</span>
-                </p>
-                <p className="text-xs font-mono text-muted uppercase tracking-wide pt-2">A shortest route</p>
-              </>
-            )}
-            <RouteLine route={unlimited.route} />
-            <button
-              type="button"
-              onClick={() => newUnlimited()}
-              className="inline-flex items-center justify-center gap-2 w-full max-w-xs py-2.5 rounded-lg bg-correct hover:bg-correct-dim text-white font-medium text-sm transition-colors"
-            >
-              <RefreshCw className="w-4 h-4" />
-              New ladder
-            </button>
-          </section>
-        )}
       </main>
 
       <footer className="w-full max-w-xl mt-auto pt-6 border-t border-rule/60 text-center space-y-2">

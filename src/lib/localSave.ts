@@ -1,9 +1,7 @@
 // Local save for what's inherently per-device: today's ladder in progress,
-// the win streak, the Classic Unlimited unlock flag, and the stats
+// the win streak, and the stats
 // achievements are computed from. Identity and leaderboard standing live in
 // Supabase (lib/supabase.ts ensureSession + lib/leaderboard.ts).
-import type { WordLength } from "./ladder.ts";
-
 const KEY = "wordezyLadder.save.v1";
 
 /** Today's daily climb. Kept in storage so a reload mid-puzzle neither resets
@@ -30,8 +28,6 @@ export interface SaveData {
   /** Daily wins at par with no hints. */
   perfectWins: number;
   bestDailyTimeMs: number | null;
-  unlockedUnlimited: boolean;
-  lastUnlimitedLength: WordLength;
   displayName: string | null;
   unlockedAchievements: string[];
   daily: DailyProgress | null;
@@ -44,8 +40,6 @@ const DEFAULTS: SaveData = {
   totalDailyWins: 0,
   perfectWins: 0,
   bestDailyTimeMs: null,
-  unlockedUnlimited: false,
-  lastUnlimitedLength: 4,
   displayName: null,
   unlockedAchievements: [],
   daily: null,
@@ -55,7 +49,8 @@ function read(): SaveData {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return { ...DEFAULTS };
-    return { ...DEFAULTS, ...JSON.parse(raw) };
+    const { unlockedUnlimited: _u, lastUnlimitedLength: _l, ...saved } = JSON.parse(raw); // from the removed Classic Unlimited
+    return { ...DEFAULTS, ...saved };
   } catch {
     return { ...DEFAULTS };
   }
@@ -105,25 +100,9 @@ export const localSave = {
     return data;
   },
 
-  setLastUnlimitedLength(length: WordLength): SaveData {
-    const data = read();
-    data.lastUnlimitedLength = length;
-    write(data);
-    return data;
-  },
-
   setUnlockedAchievements(ids: string[]): SaveData {
     const data = read();
     data.unlockedAchievements = ids;
-    write(data);
-    return data;
-  },
-
-  /** Placeholder until a real payment processor is wired up — never call
-   *  this from anywhere except a confirmed, server-verified purchase. */
-  setUnlocked(value: boolean): SaveData {
-    const data = read();
-    data.unlockedUnlimited = value;
     write(data);
     return data;
   },
