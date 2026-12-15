@@ -8,7 +8,7 @@
   "name": "wordezy-ladder",
   "main": "worker.js",
   // "yes" sends wordezyladder.bgameworld.com to bgameworld.com/play/wordezy-ladder/ (see worker.js)
-  "vars": { "MOVED": "no" },
+  "vars": { "MOVED": "yes" },
   "compatibility_date": "2026-01-01",
   "assets": {
     "binding": "ASSETS",
