@@ -40,10 +40,10 @@ type Phase = "auth_checking" | "choice" | "ready";
 const PLAY_CHOICE_KEY = "wordezyLadder.playChoice";
 
 const OTHER_GAMES = [
-  { name: "Wordezy", url: "https://wordezy.bgameworld.com/" },
-  { name: "Wordezy Search", url: "https://wordezysearch.bgameworld.com/" },
-  { name: "Wordezy Scramble", url: "https://wordezyscramble.bgameworld.com/" },
-  { name: "When & Where", url: "https://whenandwhere.bgameworld.com/" },
+  { name: "Wordezy", url: "https://bgameworld.com/play/wordezy/" },
+  { name: "Wordezy Search", url: "https://bgameworld.com/play/wordezy-search/" },
+  { name: "Wordezy Scramble", url: "https://bgameworld.com/play/wordezy-scramble/" },
+  { name: "When & Where", url: "https://bgameworld.com/play/when-and-where/" },
 ];
 
 /** The brand tiles climbing like steps — this is the ladder game. */

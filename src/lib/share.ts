@@ -1,6 +1,6 @@
 import { formatTime } from "../hooks/useTimer.ts";
 
-export const GAME_URL = "https://wordezyladder.bgameworld.com/";
+export const GAME_URL = "https://bgameworld.com/play/wordezy-ladder/";
 
 /** Spoiler-free result: one row per word on the ladder, green where a letter
  *  already matches the target — friends see the shape of the climb, not the
