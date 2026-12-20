@@ -228,6 +228,9 @@ export const GamePage: React.FC = () => {
     setShowConfetti(true);
     setTimeout(() => setShowConfetti(false), 1800);
     if (hasProfile) submitDaily(words.length, hints, timeMs);
+    // Guests (no name yet) finish too: tell BGameWorld, so the finish is counted and they get the
+    // "play next" card and the join offer. Named players get this from the score submit above.
+    else window.dispatchEvent(new CustomEvent("bgw:finished", { detail: { game: "ladder" } }));
   };
 
   const addDailyWord = (word: string, viaHint = false) => {
