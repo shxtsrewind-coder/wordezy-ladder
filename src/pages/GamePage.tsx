@@ -20,7 +20,7 @@ import { AuthModal } from "../components/AuthModal.tsx";
 import { Confetti } from "../components/Confetti.tsx";
 import { AchievementToastStack } from "../components/AchievementToast.tsx";
 import { AchievementsModal } from "../components/AchievementsModal.tsx";
-import { getDailyPuzzle, getLinkPuzzle, todayUtc, msUntilNextPuzzle, nextBestWord, type Puzzle } from "../lib/ladder.ts";
+import { getDailyPuzzle, getLinkPuzzle, todayUtc, msUntilNextPuzzle, type Puzzle } from "../lib/ladder.ts";
 import { localSave, type DailyProgress } from "../lib/localSave.ts";
 import { submitScore, ensureProfile } from "../lib/leaderboard.ts";
 import { supabase, ensureSession, currentUser, withTimeout, BOOT_STEP_MS } from "../lib/supabase.ts";
@@ -248,13 +248,6 @@ export const GamePage: React.FC = () => {
     setSave(localSave.updateDaily({ words, hintAt: progress.hintAt.filter((i) => i < words.length) }));
   };
 
-  const hintDaily = () => {
-    if (!progress) return;
-    const from = progress.words.length ? progress.words[progress.words.length - 1] : daily.start;
-    const next = nextBestWord(from, daily.target, daily.length, [daily.start, ...progress.words]);
-    if (next) addDailyWord(next, true);
-  };
-
   const handleShare = async () => {
     if (!progress || progress.finishedMs === null) return;
     const text = buildShareText({
@@ -295,13 +288,6 @@ export const GamePage: React.FC = () => {
     const words = lWords.slice(0, -1);
     setLWords(words);
     setLHintAt((h) => h.filter((i) => i < words.length));
-  };
-
-  const hintLink = () => {
-    if (!LINK) return;
-    const from = lWords.length ? lWords[lWords.length - 1] : LINK.start;
-    const next = nextBestWord(from, LINK.target, LINK.length, [LINK.start, ...lWords]);
-    if (next) addLinkWord(next, true);
   };
 
   const goDaily = () => {
@@ -397,10 +383,9 @@ export const GamePage: React.FC = () => {
               hintAt={lHintAt}
               hints={lHints}
               active={!modalOpen}
-              onAdd={(w) => addLinkWord(w)}
+              onAdd={(w, viaHint) => addLinkWord(w, viaHint)}
               onUndo={undoLink}
-              onHint={hintLink}
-              hintLabel="Hint"
+              hintCostsMove={false}
               onShowRoute={() => setLGaveUp(true)}
             />
           </>
@@ -481,11 +466,11 @@ export const GamePage: React.FC = () => {
               </li>
               <li className="flex items-start gap-2.5">
                 <Keyboard className="w-4 h-4 mt-0.5 text-correct shrink-0" />
-                Type or tap your word, then press Enter. Undo a step any time.
+                Tap the letter you want to change, then its new letter. Or type the whole word and press Enter.
               </li>
               <li className="flex items-start gap-2.5">
                 <Lightbulb className="w-4 h-4 mt-0.5 text-present shrink-0" />
-                Stuck? A hint fills in the best next word but costs an extra move.
+                Stuck? A hint first shows which letter to change. Showing the new letter too costs an extra move.
               </li>
             </ul>
             <button
@@ -509,10 +494,9 @@ export const GamePage: React.FC = () => {
             hintAt={progress.hintAt}
             hints={progress.hints}
             active={!modalOpen}
-            onAdd={(w) => addDailyWord(w)}
+            onAdd={(w, viaHint) => addDailyWord(w, viaHint)}
             onUndo={undoDaily}
-            onHint={hintDaily}
-            hintLabel="Hint +1 move"
+            hintCostsMove={true}
           />
         )}
 
