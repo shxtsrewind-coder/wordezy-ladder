@@ -38,6 +38,12 @@ bitch pussy prick raped naked booty kinky fanny slave slaves sissy drunk death d
 wench spank fatty bowel trans coma pope scum dumb goddamn bible holy
 blah geez gosh heck jeez nope oops ouch whew yikes youse hallo golly homey bleep quid
 """.split())
+# Fine to type, but never a start or target, a hint or a shown route (they turned up in hints and routes:
+# METH, TURD, SLUTS). WINE, FIST, SINS and SNOT stay: posted ladders' shortest routes go through them.
+NOT_EVERYDAY = set("""
+meth turd sluts gays gods bums thong thug kills blood crack pill pills whip tomb grave jail beer beers smoke
+guts spit dang bled
+""".split())
 NAMES = set("""
 john jack mike tony nick jake matt carl rick josh dean joey beth jess cole maya toby jill paul mark
 ross kate anna sara emma lucy mary jane adam eric ryan ivan alex mona nora rosa tina gary dave sean
@@ -96,7 +102,7 @@ for n, valid_limit, core_limit, end_limit in [(4, 9000, 15000, 700), (5, 12000, 
     # Subtitle-frequency quirks: these rank high only as apostrophe-less
     # spellings of contractions, not as the words themselves.
     contraction_ghosts = {"cant", "wont", "dont", "isnt", "aint", "shes", "hes", "ill", "youre", "theyre", "didnt", "wasnt"}
-    core = sorted(w for w in valid if rank.get(w, 10**9) < core_limit and w not in contraction_ghosts)
+    core = sorted(w for w in valid if rank.get(w, 10**9) < core_limit and w not in contraction_ghosts and w not in NOT_EVERYDAY)
     adj = neighbours_index(core)
     # Only words connected to the main web can ever be part of a puzzle.
     main = largest_component(adj)
