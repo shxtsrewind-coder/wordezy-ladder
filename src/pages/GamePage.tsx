@@ -14,6 +14,8 @@ import {
   UserPlus,
 } from "lucide-react";
 import { LadderBoard } from "../components/LadderBoard.tsx";
+import { MoreLadders } from "../components/MoreLadders.tsx";
+import { reportFinish, type ExtraLadder } from "../lib/pass.ts";
 import { Leaderboard } from "../components/Leaderboard.tsx";
 import { GameTopBar, LeaderboardIcon, useLeaderboardJump } from "../components/GameTopBar.tsx";
 import { AuthModal } from "../components/AuthModal.tsx";
@@ -104,12 +106,15 @@ export const GamePage: React.FC = () => {
   const dailyElapsed = useElapsed(progress?.startedAt ?? null, dailyRunning);
   const dailyTime = dailyDone ? (progress!.finishedMs as number) : dailyElapsed;
 
-  // The ladder from a link lives in memory only. Hints are free.
+  // The ladder from a link lives in memory only. Hints are free. An extra ladder from the library is played
+  // the same way, in its place.
+  const [linkPz, setLinkPz] = useState<Puzzle | null>(LINK);
+  const [extra, setExtra] = useState<ExtraLadder | null>(null);
   const [lWords, setLWords] = useState<string[]>([]);
   const [lHintAt, setLHintAt] = useState<number[]>([]);
   const [lHints, setLHints] = useState(0);
   const [lGaveUp, setLGaveUp] = useState(false);
-  const [lStartedAt] = useState<number>(() => Date.now());
+  const [lStartedAt, setLStartedAt] = useState<number>(() => Date.now());
   const [lFinishedMs, setLFinishedMs] = useState<number | null>(null);
   const linkDone = lFinishedMs !== null || lGaveUp;
   const linkElapsed = useElapsed(lStartedAt, mode === "link" && !linkDone);
@@ -267,20 +272,21 @@ export const GamePage: React.FC = () => {
   // ---- A ladder from a link ------------------------------------------------
 
   const addLinkWord = (word: string, viaHint = false) => {
-    if (!LINK) return;
+    if (!linkPz) return;
     const words = [...lWords, word];
     setLWords(words);
     if (viaHint) {
       setLHintAt((h) => [...h, words.length - 1]);
       setLHints((h) => h + 1);
     }
-    if (word === LINK.target) {
+    if (word === linkPz.target) {
       setLFinishedMs(Math.max(1, Date.now() - lStartedAt));
       setShowConfetti(true);
       setTimeout(() => setShowConfetti(false), 1800);
       // Counts as a finished game in BGameWorld's stats (not as today's ladder). "quiet": no "play next"
       // card, because the next step here is today's ladder.
-      window.dispatchEvent(new CustomEvent("bgw:finished", { detail: { game: "ladderlink", quiet: true } }));
+      window.dispatchEvent(new CustomEvent("bgw:finished", { detail: { game: extra ? "ladderextra" : "ladderlink", quiet: true } }));
+      if (extra) reportFinish(extra.id, words.length, lHints + (viaHint ? 1 : 0));
     }
   };
 
@@ -289,6 +295,21 @@ export const GamePage: React.FC = () => {
     setLWords(words);
     setLHintAt((h) => h.filter((i) => i < words.length));
   };
+
+  const playExtra = (ladder: ExtraLadder) => {
+    setLinkPz(ladder.puzzle);
+    setExtra(ladder);
+    setLWords([]);
+    setLHintAt([]);
+    setLHints(0);
+    setLGaveUp(false);
+    setLFinishedMs(null);
+    setLStartedAt(Date.now());
+    setMode("link");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+  /** After a struggle (several hints, or Show route), offer an easy one next. */
+  const suggestLevel = lGaveUp || lHints >= 2 ? "easy" : "medium";
 
   const goDaily = () => {
     setMode("daily");
@@ -337,7 +358,7 @@ export const GamePage: React.FC = () => {
       {showAchievements && <AchievementsModal save={save} onClose={() => setShowAchievements(false)} />}
       {showAuth && <AuthModal currentDisplayName={displayName} onResolved={handleAuthResolved} />}
 
-      {LINK && (
+      {linkPz && (
         <div className="flex items-center gap-1 p-1 bg-surface border border-rule rounded-lg">
           <button
             type="button"
@@ -346,7 +367,7 @@ export const GamePage: React.FC = () => {
               mode === "link" ? "bg-correct text-white" : "text-muted hover:text-white"
             }`}
           >
-            {LINK.start.toUpperCase()} → {LINK.target.toUpperCase()}
+            {linkPz.start.toUpperCase()} → {linkPz.target.toUpperCase()}
           </button>
           <button
             type="button"
@@ -370,15 +391,16 @@ export const GamePage: React.FC = () => {
             </button>
           </div>
         )}
-        {mode === "link" && LINK && !linkDone && (
+        {mode === "link" && linkPz && !linkDone && (
           <>
             <p className="w-full text-center text-sm text-muted -mb-2">
-              The ladder you tapped: climb from <span className="text-paper font-mono">{LINK.start.toUpperCase()}</span> to{" "}
-              <span className="text-paper font-mono">{LINK.target.toUpperCase()}</span> in {LINK.par} moves. Hints are free.
+              {extra ? `Extra ladder · ${extra.level[0].toUpperCase()}${extra.level.slice(1)}${extra.theme ? ` · ${extra.theme}` : ""}: climb` : "The ladder you tapped: climb"} from{" "}
+              <span className="text-paper font-mono">{linkPz.start.toUpperCase()}</span> to{" "}
+              <span className="text-paper font-mono">{linkPz.target.toUpperCase()}</span> in {linkPz.par} moves. Hints are free.
             </p>
             <LadderBoard
-              key={LINK.id}
-              puzzle={LINK}
+              key={linkPz.id}
+              puzzle={linkPz}
               words={lWords}
               hintAt={lHintAt}
               hints={lHints}
@@ -391,15 +413,15 @@ export const GamePage: React.FC = () => {
           </>
         )}
 
-        {mode === "link" && LINK && linkDone && (
+        {mode === "link" && linkPz && linkDone && (
           <section className="w-full bg-surface border border-rule rounded-xl p-6 text-center space-y-4 animate-rise-in">
             {lFinishedMs !== null ? (
               <>
                 <p className="text-xs font-mono text-muted uppercase tracking-wide">
-                  {LINK.start.toUpperCase()} → {LINK.target.toUpperCase()} · climbed in {formatTime(lFinishedMs)}
+                  {linkPz.start.toUpperCase()} → {linkPz.target.toUpperCase()} · climbed in {formatTime(lFinishedMs)}
                 </p>
                 <p className="font-mono text-3xl text-correct">
-                  {lWords.length} moves <span className="text-base text-muted">· par {LINK.par}</span>
+                  {lWords.length} moves <span className="text-base text-muted">· par {linkPz.par}</span>
                 </p>
                 {lHints > 0 && (
                   <p className="text-xs text-muted">
@@ -411,7 +433,7 @@ export const GamePage: React.FC = () => {
             ) : (
               <p className="text-xs font-mono text-muted uppercase tracking-wide">A shortest route</p>
             )}
-            <RouteLine route={LINK.route} />
+            <RouteLine route={linkPz.route} />
             <button
               type="button"
               onClick={goDaily}
@@ -441,6 +463,8 @@ export const GamePage: React.FC = () => {
             <p className="text-xs text-muted -mt-2">New puzzle Pins every day.</p>
           </section>
         )}
+
+        {mode === "link" && linkPz && linkDone && <MoreLadders key={`more-${linkPz.id}`} onPlay={playExtra} suggest={suggestLevel} />}
 
         {mode === "daily" && !progress && (
           <section className="w-full bg-surface border border-rule rounded-xl p-6 text-center space-y-5 animate-rise-in">
@@ -512,9 +536,11 @@ export const GamePage: React.FC = () => {
               hasProfile={hasProfile}
               onJoin={() => setShowAuth(true)}
             />
+            <MoreLadders key="more-daily" onPlay={playExtra} suggest={(progress?.hints ?? 0) >= 2 ? "easy" : "medium"} />
             <Leaderboard date={today} par={daily.par} currentPlayerId={userId} refreshKey={leaderboardKey} />
           </>
         )}
+
 
       </main>
 
