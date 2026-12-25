@@ -9,7 +9,7 @@ const LEVELS: { level: Level; label: string; moves: string }[] = [
 ];
 
 /** After a ladder: play another from the library. Pass holders get as many as they like; everyone else gets
- *  a free extra each day, then an offer of the Ladder Pass. Hidden if the library can't be reached. */
+ *  a free extra each day, then an offer of the Wordezy Ladder Pass. Hidden if the library can't be reached. */
 export const MoreLadders: React.FC<{ onPlay: (ladder: ExtraLadder) => void; suggest?: Level }> = ({ onPlay, suggest }) => {
   const [status, setStatus] = useState<PassStatus | null | undefined>(undefined);
   const [busy, setBusy] = useState<Level | null>(null);
@@ -45,14 +45,14 @@ export const MoreLadders: React.FC<{ onPlay: (ladder: ExtraLadder) => void; sugg
       <div className="space-y-1">
         <p className="text-xs font-mono uppercase tracking-wide text-present flex items-center justify-center gap-1.5">
           {status.hasPass ? <InfinityIcon className="w-3.5 h-3.5" /> : <Sparkles className="w-3.5 h-3.5" />}
-          {status.hasPass ? "Ladder Pass" : locked ? "That was today's free extra" : "Free extra ladder today"}
+          {status.hasPass ? "Wordezy Ladder Pass" : locked ? "That was today's free extra" : "Free extra ladder today"}
         </p>
         <h2 className="font-display font-semibold text-xl">{locked ? "Want more ladders?" : "Play another ladder"}</h2>
         <p className="text-sm text-muted">
           {status.hasPass
             ? `${status.done} of ${status.total} done. Pick a level.`
             : locked
-            ? `${today >= 3 ? `That's ${today} ladders today. ` : ""}Unlimited ladders at every level with the Ladder Pass. $4.99 once, yours for good.`
+            ? `${today >= 3 ? `That's ${today} ladders today. ` : ""}Unlimited ladders at every level with the Wordezy Ladder Pass. $4.99 once, yours for good.`
             : "Pairs that belong together, like SHIP and BOAT. Pick a level."}
         </p>
       </div>
@@ -62,7 +62,7 @@ export const MoreLadders: React.FC<{ onPlay: (ladder: ExtraLadder) => void; sugg
           className="inline-flex items-center justify-center gap-2 w-full max-w-xs py-3 rounded-lg bg-correct hover:bg-correct-dim text-white font-medium transition-colors"
         >
           <Lock className="w-4 h-4" />
-          Get the Ladder Pass
+          Get the Wordezy Ladder Pass
         </a>
       ) : (
         <div className="grid grid-cols-3 gap-2 max-w-sm mx-auto">
@@ -86,7 +86,7 @@ export const MoreLadders: React.FC<{ onPlay: (ladder: ExtraLadder) => void; sugg
         <p className="text-xs text-muted">
           {today >= 3 ? `${today} ladders today! ` : "Can't get enough? "}
           <a href={passLink("end-card")} className="text-correct font-medium hover:underline">
-            Get unlimited ladders with the Ladder Pass
+            Get unlimited ladders with the Wordezy Ladder Pass
           </a>
           , $4.99 once.
         </p>

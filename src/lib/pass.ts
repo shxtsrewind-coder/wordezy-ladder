@@ -1,4 +1,4 @@
-// The Ladder Pass: extra ladders from BGameWorld's checked library (the same database as the scores).
+// The Wordezy Ladder Pass: extra ladders from BGameWorld's checked library (the same database as the scores).
 // Free players get a free extra ladder a day; a pass bought through Gumroad unlocks the rest.
 import { supabase } from "./supabase.ts";
 import { getLinkPuzzle, type Puzzle } from "./ladder.ts";

@@ -90,7 +90,7 @@ export const GamePage: React.FC = () => {
 
   const [mode, setMode] = useState<Mode>(LINK ? "link" : "daily");
   const [save, setSave] = useState(() => localSave.get());
-  // Top-bar "Unlimited" link for players without the Ladder Pass (hidden until known, and for pass holders).
+  // Top-bar "Unlimited" link for players without the Wordezy Ladder Pass (hidden until known, and for pass holders).
   const [noPass, setNoPass] = useState(false);
   const [today] = useState(() => todayUtc());
   const [daily] = useState(() => getDailyPuzzle(today));
