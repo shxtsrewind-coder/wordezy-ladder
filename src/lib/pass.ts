@@ -49,5 +49,37 @@ export function reportFinish(id: string, moves: number, hints: number): void {
   );
 }
 
-/** The pass page, with where the player came from. */
-export const PASS_URL = "https://bgameworld.com/pass/?from=ladder";
+/** The pass page, tagged with which spot in the game the player tapped (shows up in BGameWorld's visits). */
+export const passLink = (spot: string) =>
+  `https://bgameworld.com/pass/?utm_source=wordezy-ladder&utm_medium=game&utm_campaign=ladder-pass&utm_content=${spot}`;
+export const PASS_URL = passLink("end-card");
+
+// Ladders finished today on this device (daily, Pin and extra ladders), for the end card's note.
+const TODAY_KEY = "wl-ladders-today";
+const utcDay = () => new Date().toISOString().slice(0, 10);
+
+function readToday(): { day: string; ids: string[] } {
+  try {
+    const v = JSON.parse(localStorage.getItem(TODAY_KEY) || "null");
+    if (v && v.day === utcDay() && Array.isArray(v.ids)) return v;
+  } catch {
+    /* storage blocked */
+  }
+  return { day: utcDay(), ids: [] };
+}
+
+/** Note a finished ladder (the same ladder twice counts once). */
+export function noteLadderFinished(id: string): void {
+  const t = readToday();
+  if (t.ids.includes(id)) return;
+  t.ids.push(id);
+  try {
+    localStorage.setItem(TODAY_KEY, JSON.stringify({ day: t.day, ids: t.ids.slice(-200) }));
+  } catch {
+    /* storage blocked */
+  }
+}
+
+export function laddersToday(): number {
+  return readToday().ids.length;
+}

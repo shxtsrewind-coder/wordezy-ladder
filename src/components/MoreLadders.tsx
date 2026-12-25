@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Infinity as InfinityIcon, Lock, Sparkles } from "lucide-react";
-import { passStatus, nextLadder, PASS_URL, type ExtraLadder, type Level, type PassStatus } from "../lib/pass.ts";
+import { passStatus, nextLadder, passLink, laddersToday, type ExtraLadder, type Level, type PassStatus } from "../lib/pass.ts";
 
 const LEVELS: { level: Level; label: string; moves: string }[] = [
   { level: "easy", label: "Easy", moves: "3–4 moves" },
@@ -25,6 +25,7 @@ export const MoreLadders: React.FC<{ onPlay: (ladder: ExtraLadder) => void; sugg
 
   if (!status) return null;
   const locked = !status.hasPass && (status.freeLeft ?? 0) <= 0;
+  const today = laddersToday();
 
   const play = async (level: Level) => {
     setBusy(level);
@@ -51,13 +52,13 @@ export const MoreLadders: React.FC<{ onPlay: (ladder: ExtraLadder) => void; sugg
           {status.hasPass
             ? `${status.done} of ${status.total} done. Pick a level.`
             : locked
-            ? "Unlimited ladders at every level with the Ladder Pass. $4.99 once, yours for good."
+            ? `${today >= 3 ? `That's ${today} ladders today. ` : ""}Unlimited ladders at every level with the Ladder Pass. $4.99 once, yours for good.`
             : "Pairs that belong together, like SHIP and BOAT. Pick a level."}
         </p>
       </div>
       {locked ? (
         <a
-          href={PASS_URL}
+          href={passLink("locked-card")}
           className="inline-flex items-center justify-center gap-2 w-full max-w-xs py-3 rounded-lg bg-correct hover:bg-correct-dim text-white font-medium transition-colors"
         >
           <Lock className="w-4 h-4" />
@@ -80,6 +81,15 @@ export const MoreLadders: React.FC<{ onPlay: (ladder: ExtraLadder) => void; sugg
             </button>
           ))}
         </div>
+      )}
+      {!status.hasPass && !locked && (
+        <p className="text-xs text-muted">
+          {today >= 3 ? `${today} ladders today! ` : "Can't get enough? "}
+          <a href={passLink("end-card")} className="text-correct font-medium hover:underline">
+            Get unlimited ladders with the Ladder Pass
+          </a>
+          , $4.99 once.
+        </p>
       )}
       {problem && <p className="text-xs text-present">{problem}</p>}
     </section>

@@ -12,10 +12,11 @@ import {
   Keyboard,
   Route,
   UserPlus,
+  Infinity as InfinityIcon,
 } from "lucide-react";
 import { LadderBoard } from "../components/LadderBoard.tsx";
 import { MoreLadders } from "../components/MoreLadders.tsx";
-import { reportFinish, type ExtraLadder } from "../lib/pass.ts";
+import { reportFinish, passStatus, passLink, noteLadderFinished, type ExtraLadder } from "../lib/pass.ts";
 import { Leaderboard } from "../components/Leaderboard.tsx";
 import { GameTopBar, LeaderboardIcon, useLeaderboardJump } from "../components/GameTopBar.tsx";
 import { AuthModal } from "../components/AuthModal.tsx";
@@ -89,6 +90,8 @@ export const GamePage: React.FC = () => {
 
   const [mode, setMode] = useState<Mode>(LINK ? "link" : "daily");
   const [save, setSave] = useState(() => localSave.get());
+  // Top-bar "Unlimited" link for players without the Ladder Pass (hidden until known, and for pass holders).
+  const [noPass, setNoPass] = useState(false);
   const [today] = useState(() => todayUtc());
   const [daily] = useState(() => getDailyPuzzle(today));
 
@@ -119,6 +122,15 @@ export const GamePage: React.FC = () => {
   const linkDone = lFinishedMs !== null || lGaveUp;
   const linkElapsed = useElapsed(lStartedAt, mode === "link" && !linkDone);
   const linkTime = lFinishedMs ?? linkElapsed;
+
+  useEffect(() => {
+    if (!userId) return;
+    let live = true;
+    passStatus().then((st) => live && setNoPass(!!st && !st.hasPass));
+    return () => {
+      live = false;
+    };
+  }, [userId]);
 
   const submitDaily = useCallback(
     (steps: number, hints: number, timeMs: number) => {
@@ -232,6 +244,7 @@ export const GamePage: React.FC = () => {
     setSave(updated);
     setShowConfetti(true);
     setTimeout(() => setShowConfetti(false), 1800);
+    noteLadderFinished(`daily:${today}`);
     if (hasProfile) submitDaily(words.length, hints, timeMs);
     // Guests (no name yet) finish too: tell BGameWorld, so the finish is counted and they get the
     // "play next" card and the join offer. Named players get this from the score submit above.
@@ -285,6 +298,7 @@ export const GamePage: React.FC = () => {
       setTimeout(() => setShowConfetti(false), 1800);
       // Counts as a finished game in BGameWorld's stats (not as today's ladder). "quiet": no "play next"
       // card, because the next step here is today's ladder.
+      noteLadderFinished(linkPz.id);
       window.dispatchEvent(new CustomEvent("bgw:finished", { detail: { game: extra ? "ladderextra" : "ladderlink", quiet: true } }));
       if (extra) reportFinish(extra.id, words.length, lHints + (viaHint ? 1 : 0));
     }
@@ -343,6 +357,9 @@ export const GamePage: React.FC = () => {
         note={leaderboardJump.note}
         left={[
           { label: "Awards", icon: <Award />, value: `${save.unlockedAchievements.length}/${ACHIEVEMENTS.length}`, onClick: () => setShowAchievements(true), hideOnPhone: true },
+          // Below 375px wide the label doesn't fit beside the timer, streak and ranks: icon only there, and
+          // on the narrowest phones (under 340px) not even the icon fits, so the end card carries the offer.
+          ...(noPass && window.innerWidth >= 340 ? [{ label: "Unlimited", icon: <InfinityIcon />, href: passLink("top-bar"), iconOnlyOnPhone: window.innerWidth < 375 }] : []),
         ]}
         right={[
           ...(showTimer ? [{ label: "Time", icon: <TimerIcon />, value: formatTime(timerValue) }] : []),
