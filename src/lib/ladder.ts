@@ -137,6 +137,11 @@ export function getDailyPuzzle(date: string = todayUtc()): Puzzle {
   return buildPuzzle(date, 4, makeRng(`ladder:daily:${date}`));
 }
 
+/** A fresh random ladder (4 letters, par 4-6), for sending a challenge back to a friend. */
+export function getFreshPuzzle(seed: string = `${Date.now()}:${Math.random()}`): Puzzle {
+  return buildPuzzle(`fresh:${seed}`, 4, makeRng(`ladder:fresh:${seed}`));
+}
+
 /** A ladder from a link, such as a BGameWorld Pin or post: `?from=ship&to=boat`. Null unless both are real
  *  words of the same length (4 or 5) joined by a route of 2 to 8 moves through everyday words, so a bad or
  *  edited link just opens the daily ladder. */

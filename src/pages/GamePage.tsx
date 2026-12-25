@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Flame,
   Timer as TimerIcon,
@@ -23,7 +23,9 @@ import { AuthModal } from "../components/AuthModal.tsx";
 import { Confetti } from "../components/Confetti.tsx";
 import { AchievementToastStack } from "../components/AchievementToast.tsx";
 import { AchievementsModal } from "../components/AchievementsModal.tsx";
-import { getDailyPuzzle, getLinkPuzzle, todayUtc, msUntilNextPuzzle, type Puzzle } from "../lib/ladder.ts";
+import { getDailyPuzzle, getLinkPuzzle, getFreshPuzzle, todayUtc, msUntilNextPuzzle, type Puzzle } from "../lib/ladder.ts";
+import { codeFromUrl, getChallenge, submitChallenge, challengeUpdates, savedNickname, saveNickname, type Challenge, type ChallengeResult, type ChallengeUpdate } from "../lib/challenge.ts";
+import { ChallengeButton, ChallengeIntro, ChallengeResultCard, ChallengeUpdatesCard } from "../components/Challenge.tsx";
 import { localSave, type DailyProgress } from "../lib/localSave.ts";
 import { submitScore, ensureProfile } from "../lib/leaderboard.ts";
 import { supabase, ensureSession, currentUser, withTimeout, BOOT_STEP_MS } from "../lib/supabase.ts";
@@ -31,11 +33,13 @@ import { useElapsed, formatTime, formatCountdown } from "../hooks/useTimer.ts";
 import { ACHIEVEMENTS, diffNewlyUnlocked, type Achievement } from "../data/achievements.ts";
 import { buildShareText, shareResult } from "../lib/share.ts";
 
-type Mode = "daily" | "link";
+type Mode = "daily" | "link" | "challenge";
 
 /** A ladder opened from a link, such as a BGameWorld Pin or post (?from=ship&to=boat). Someone who tapped
  *  "turn SHIP into BOAT" gets that ladder first, then today's. */
 const LINK: Puzzle | null = typeof window === "undefined" ? null : getLinkPuzzle(new URLSearchParams(window.location.search));
+/** A friend's challenge from a link (?c=K7P2Q): that ladder first, with their score to beat. */
+const CH_CODE = codeFromUrl();
 type Phase = "auth_checking" | "choice" | "ready";
 
 /** Shown once per browser session — a returning guest isn't re-prompted on
@@ -88,7 +92,7 @@ export const GamePage: React.FC = () => {
   const [hasProfile, setHasProfile] = useState(false);
   const [showAuth, setShowAuth] = useState(false);
 
-  const [mode, setMode] = useState<Mode>(LINK ? "link" : "daily");
+  const [mode, setMode] = useState<Mode>(CH_CODE ? "challenge" : LINK ? "link" : "daily");
   const [save, setSave] = useState(() => localSave.get());
   // Top-bar "Unlimited" link for players without the Wordezy Ladder Pass (hidden until known, and for pass holders).
   const [noPass, setNoPass] = useState(false);
@@ -122,6 +126,34 @@ export const GamePage: React.FC = () => {
   const linkDone = lFinishedMs !== null || lGaveUp;
   const linkElapsed = useElapsed(lStartedAt, mode === "link" && !linkDone);
   const linkTime = lFinishedMs ?? linkElapsed;
+  /** "Challenge back": the fresh ladder in link mode goes back to this challenge's sender. */
+  const [replyTo, setReplyTo] = useState<{ code: string; name: string } | null>(null);
+  const linkIsFresh = !!linkPz && linkPz.id.startsWith("fresh:");
+
+  // ---- A friend's challenge (?c=) -------------------------------------------
+  const [challenge, setChallenge] = useState<Challenge | null>(null);
+  const [chState, setChState] = useState<"none" | "loading" | "ready" | "missing" | "offline">(CH_CODE ? "loading" : "none");
+  const chPuzzle = useMemo(
+    () => (challenge ? getLinkPuzzle(new URLSearchParams({ from: challenge.start, to: challenge.target })) : null),
+    [challenge]
+  );
+  /** A challenge on today's daily, opened the same day: it's played as the real daily. */
+  const chToday =
+    !!challenge && !challenge.mine && challenge.kind === "daily" && challenge.day === today && challenge.start === daily.start && challenge.target === daily.target;
+  const [chName, setChName] = useState(() => savedNickname());
+  const [chStarted, setChStarted] = useState(false);
+  const [cWords, setCWords] = useState<string[]>([]);
+  const [cHintAt, setCHintAt] = useState<number[]>([]);
+  const [cHints, setCHints] = useState(0);
+  const [cStartedAt, setCStartedAt] = useState(0);
+  const [cFinishedMs, setCFinishedMs] = useState<number | null>(null);
+  const [cGaveUp, setCGaveUp] = useState(false);
+  /** This player's result on the challenge: just played, or from an earlier go. */
+  const [cMine, setCMine] = useState<ChallengeResult | null>(null);
+  const [cSaveFailed, setCSaveFailed] = useState(false);
+  const cDone = cFinishedMs !== null || cGaveUp;
+  const cElapsed = useElapsed(chStarted ? cStartedAt : null, mode === "challenge" && chStarted && !cDone);
+  const [updates, setUpdates] = useState<ChallengeUpdate[]>([]);
 
   useEffect(() => {
     if (!userId) return;
@@ -131,6 +163,43 @@ export const GamePage: React.FC = () => {
       live = false;
     };
   }, [userId]);
+
+  useEffect(() => {
+    if (!CH_CODE || phase !== "ready") return;
+    if (offline) {
+      setChState("offline");
+      return;
+    }
+    if (!userId) return;
+    let live = true;
+    setChState("loading");
+    getChallenge(CH_CODE).then((c) => {
+      if (!live) return;
+      if (c === "offline") return setChState("offline");
+      if (!c || !getLinkPuzzle(new URLSearchParams({ from: c.start, to: c.target }))) {
+        setChState("missing");
+        setMode((m) => (m === "challenge" ? (LINK ? "link" : "daily") : m));
+        return;
+      }
+      setChallenge(c);
+      if (c.myResult) setCMine(c.myResult);
+      setChState("ready");
+      if (!c.mine && c.kind === "daily" && c.day === todayUtc() && c.start === daily.start && c.target === daily.target)
+        setMode((m) => (m === "challenge" ? "daily" : m));
+    });
+    return () => {
+      live = false;
+    };
+  }, [userId, offline, phase]);
+
+  useEffect(() => {
+    if (!userId || offline) return;
+    let live = true;
+    challengeUpdates().then((u) => live && setUpdates(u));
+    return () => {
+      live = false;
+    };
+  }, [userId, offline]);
 
   const submitDaily = useCallback(
     (steps: number, hints: number, timeMs: number) => {
@@ -311,6 +380,7 @@ export const GamePage: React.FC = () => {
   };
 
   const playExtra = (ladder: ExtraLadder) => {
+    setReplyTo(null);
     setLinkPz(ladder.puzzle);
     setExtra(ladder);
     setLWords([]);
@@ -330,6 +400,85 @@ export const GamePage: React.FC = () => {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
+  // ---- A friend's challenge ------------------------------------------------
+
+  const playerName = () => (hasProfile ? displayName : chName.trim() || "A friend");
+
+  const submitMine = (r: ChallengeResult) => {
+    if (!challenge) return;
+    setCMine(r);
+    if (!hasProfile && chName.trim()) saveNickname(chName);
+    submitChallenge(challenge.code, r, playerName()).then((c) => {
+      if (c) {
+        setChallenge(c);
+        setCSaveFailed(false);
+      } else setCSaveFailed(true);
+    });
+  };
+
+  // Today's daily played for a friend's challenge: its result is the challenge result, once.
+  useEffect(() => {
+    if (!challenge || !chToday || cMine || !progress || progress.finishedMs === null) return;
+    submitMine({ moves: progress.words.length + progress.hints, hints: progress.hints, timeMs: progress.finishedMs, gaveUp: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [challenge?.code, chToday, dailyDone]);
+
+  const startChallenge = () => {
+    if (!hasProfile && chName.trim()) saveNickname(chName);
+    setChStarted(true);
+    setCStartedAt(Date.now());
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const addChallengeWord = (word: string, viaHint = false) => {
+    if (!chPuzzle || !challenge) return;
+    const words = [...cWords, word];
+    setCWords(words);
+    const hints = viaHint ? cHints + 1 : cHints;
+    if (viaHint) {
+      setCHintAt((h) => [...h, words.length - 1]);
+      setCHints(hints);
+    }
+    if (word === chPuzzle.target) {
+      const t = Math.max(1000, Date.now() - cStartedAt);
+      setCFinishedMs(t);
+      setShowConfetti(true);
+      setTimeout(() => setShowConfetti(false), 1800);
+      noteLadderFinished(`challenge:${challenge.code}`);
+      window.dispatchEvent(new CustomEvent("bgw:finished", { detail: { game: "ladderchallenge", quiet: true } }));
+      submitMine({ moves: words.length + hints, hints, timeMs: t, gaveUp: false });
+    }
+  };
+
+  const undoChallenge = () => {
+    const words = cWords.slice(0, -1);
+    setCWords(words);
+    setCHintAt((h) => h.filter((i) => i < words.length));
+  };
+
+  const giveUpChallenge = () => {
+    setCGaveUp(true);
+    submitMine({ moves: null, hints: cHints, timeMs: null, gaveUp: true });
+  };
+
+  /** A fresh ladder to play and send back to whoever sent this challenge. */
+  const challengeBack = () => {
+    if (!challenge) return;
+    setReplyTo({ code: challenge.code, name: challenge.name });
+    setLinkPz(getFreshPuzzle());
+    setExtra(null);
+    setLWords([]);
+    setLHintAt([]);
+    setLHints(0);
+    setLGaveUp(false);
+    setLFinishedMs(null);
+    setLStartedAt(Date.now());
+    setMode("link");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const memberName = hasProfile ? displayName : null;
+
   // ---- Screens -------------------------------------------------------------
 
   if (phase === "auth_checking") {
@@ -344,8 +493,10 @@ export const GamePage: React.FC = () => {
     return <AuthModal currentDisplayName={displayName} onResolved={handleAuthResolved} />;
   }
 
-  const showTimer = mode === "daily" ? !!progress : true;
-  const timerValue = mode === "daily" ? dailyTime : linkTime;
+  const showTimer = mode === "daily" ? !!progress : mode === "link" ? true : chStarted || cFinishedMs !== null;
+  const timerValue = mode === "daily" ? dailyTime : mode === "link" ? linkTime : cFinishedMs ?? cElapsed;
+  const midPlay = (mode === "daily" && dailyRunning) || (mode === "link" && !linkDone) || (mode === "challenge" && chStarted && !cDone);
+  const chTab = !!challenge && !chToday && !!chPuzzle;
   const modalOpen = showAuth || showAchievements;
 
   return (
@@ -375,17 +526,30 @@ export const GamePage: React.FC = () => {
       {showAchievements && <AchievementsModal save={save} onClose={() => setShowAchievements(false)} />}
       {showAuth && <AuthModal currentDisplayName={displayName} onResolved={handleAuthResolved} />}
 
-      {linkPz && (
-        <div className="flex items-center gap-1 p-1 bg-surface border border-rule rounded-lg">
-          <button
-            type="button"
-            onClick={() => setMode("link")}
-            className={`px-3 py-1.5 rounded-md text-sm font-medium font-mono transition-colors ${
-              mode === "link" ? "bg-correct text-white" : "text-muted hover:text-white"
-            }`}
-          >
-            {linkPz.start.toUpperCase()} → {linkPz.target.toUpperCase()}
-          </button>
+      {(linkPz || chTab) && (
+        <div className="flex flex-wrap justify-center items-center gap-1 p-1 bg-surface border border-rule rounded-lg">
+          {chTab && challenge && (
+            <button
+              type="button"
+              onClick={() => setMode("challenge")}
+              className={`px-3 py-1.5 rounded-md text-sm font-medium font-mono transition-colors ${
+                mode === "challenge" ? "bg-correct text-white" : "text-muted hover:text-white"
+              }`}
+            >
+              ⚔ {challenge.start.toUpperCase()} → {challenge.target.toUpperCase()}
+            </button>
+          )}
+          {linkPz && (
+            <button
+              type="button"
+              onClick={() => setMode("link")}
+              className={`px-3 py-1.5 rounded-md text-sm font-medium font-mono transition-colors ${
+                mode === "link" ? "bg-correct text-white" : "text-muted hover:text-white"
+              }`}
+            >
+              {linkPz.start.toUpperCase()} → {linkPz.target.toUpperCase()}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setMode("daily")}
@@ -408,12 +572,81 @@ export const GamePage: React.FC = () => {
             </button>
           </div>
         )}
+        {!midPlay && updates.length > 0 && <ChallengeUpdatesCard updates={updates} onDone={() => setUpdates([])} />}
+        {chState === "missing" && mode !== "challenge" && (
+          <p role="status" className="w-full px-3 py-2 rounded-md border border-rule bg-surface text-xs text-muted">
+            That challenge link doesn't work. Here's today's ladder instead.
+          </p>
+        )}
+
+        {mode === "challenge" && chState === "loading" && <p className="text-sm text-muted py-10">Loading the challenge…</p>}
+        {mode === "challenge" && chState === "offline" && (
+          <section className="w-full bg-surface border border-rule rounded-xl p-6 text-center space-y-3">
+            <p className="text-sm text-muted">Couldn't load your friend's challenge. Check your connection.</p>
+            <div className="flex justify-center gap-3">
+              <button type="button" onClick={() => bootAuth(true)} className="px-4 py-2 rounded-lg bg-correct text-white text-sm font-medium">
+                Try again
+              </button>
+              <button type="button" onClick={goDaily} className="px-4 py-2 rounded-lg border border-rule text-sm font-medium">
+                Play today's ladder
+              </button>
+            </div>
+          </section>
+        )}
+        {mode === "challenge" && challenge && chPuzzle && (
+          challenge.mine || cMine || cDone ? (
+            <>
+              <ChallengeResultCard
+                challenge={challenge}
+                mine={cMine}
+                saveFailed={cSaveFailed}
+                onRetrySave={() => cMine && submitMine(cMine)}
+                onChallengeBack={challengeBack}
+                onDaily={goDaily}
+              />
+              <section className="w-full text-center space-y-1">
+                <p className="text-xs font-mono text-muted uppercase tracking-wide">A shortest route</p>
+                <RouteLine route={chPuzzle.route} />
+              </section>
+              {!challenge.mine && <MoreLadders key={`more-ch-${challenge.code}`} onPlay={playExtra} suggest={cGaveUp || cHints >= 2 ? "easy" : "medium"} />}
+            </>
+          ) : !chStarted ? (
+            <ChallengeIntro challenge={challenge} today={false} memberName={memberName} name={chName} onName={setChName} onStart={startChallenge} />
+          ) : (
+            <>
+              <p className="w-full text-center text-sm text-muted -mb-2">
+                Beat {challenge.name}: <span className="text-paper font-mono">{challenge.moves} moves</span> in {formatTime(challenge.timeMs)}. Climb from{" "}
+                <span className="text-paper font-mono">{chPuzzle.start.toUpperCase()}</span> to{" "}
+                <span className="text-paper font-mono">{chPuzzle.target.toUpperCase()}</span>. Hints cost a move.
+              </p>
+              <LadderBoard
+                key={`ch-${challenge.code}`}
+                puzzle={chPuzzle}
+                words={cWords}
+                hintAt={cHintAt}
+                hints={cHints}
+                active={!modalOpen}
+                onAdd={(w, viaHint) => addChallengeWord(w, viaHint)}
+                onUndo={undoChallenge}
+                hintCostsMove={true}
+                onShowRoute={giveUpChallenge}
+              />
+            </>
+          )
+        )}
+
         {mode === "link" && linkPz && !linkDone && (
           <>
             <p className="w-full text-center text-sm text-muted -mb-2">
-              {extra ? `Extra ladder · ${extra.level[0].toUpperCase()}${extra.level.slice(1)}${extra.theme ? ` · ${extra.theme}` : ""}: climb` : "The ladder you tapped: climb"} from{" "}
+              {extra
+                ? `Extra ladder · ${extra.level[0].toUpperCase()}${extra.level.slice(1)}${extra.theme ? ` · ${extra.theme}` : ""}: climb`
+                : linkIsFresh && replyTo
+                ? `Your ladder for ${replyTo.name}: finish it, then send it back. Climb`
+                : "The ladder you tapped: climb"}{" "}
+              from{" "}
               <span className="text-paper font-mono">{linkPz.start.toUpperCase()}</span> to{" "}
-              <span className="text-paper font-mono">{linkPz.target.toUpperCase()}</span> in {linkPz.par} moves. Hints are free.
+              <span className="text-paper font-mono">{linkPz.target.toUpperCase()}</span> in {linkPz.par} moves.{" "}
+              {linkIsFresh && replyTo ? "Hints cost a move." : "Hints are free."}
             </p>
             <LadderBoard
               key={linkPz.id}
@@ -424,7 +657,7 @@ export const GamePage: React.FC = () => {
               active={!modalOpen}
               onAdd={(w, viaHint) => addLinkWord(w, viaHint)}
               onUndo={undoLink}
-              hintCostsMove={false}
+              hintCostsMove={linkIsFresh && !!replyTo}
               onShowRoute={() => setLGaveUp(true)}
             />
           </>
@@ -445,6 +678,22 @@ export const GamePage: React.FC = () => {
                     with {lHints} hint{lHints === 1 ? "" : "s"}
                   </p>
                 )}
+                <ChallengeButton
+                  key={`chb-${linkPz.id}`}
+                  kind={extra ? "extra" : linkIsFresh ? "fresh" : "pin"}
+                  start={linkPz.start}
+                  target={linkPz.target}
+                  par={linkPz.par}
+                  moves={lWords.length + lHints}
+                  hints={lHints}
+                  timeMs={lFinishedMs}
+                  memberName={memberName}
+                  extraId={extra?.id ?? null}
+                  replyTo={linkIsFresh ? replyTo?.code ?? null : null}
+                  replyName={linkIsFresh ? replyTo?.name ?? null : null}
+                  primary={linkIsFresh && !!replyTo}
+                  note={lHints > 0 ? `In challenges a hint counts as a move, so your score to beat is ${lWords.length + lHints}.` : undefined}
+                />
                 <p className="text-xs font-mono text-muted uppercase tracking-wide pt-2">A shortest route</p>
               </>
             ) : (
@@ -483,7 +732,15 @@ export const GamePage: React.FC = () => {
 
         {mode === "link" && linkPz && linkDone && <MoreLadders key={`more-${linkPz.id}`} onPlay={playExtra} suggest={suggestLevel} />}
 
-        {mode === "daily" && !progress && (
+        {mode === "daily" && !progress && chToday && challenge && (
+          <ChallengeIntro challenge={challenge} today={true} memberName={memberName} name={chName} onName={setChName} onStart={() => { if (!hasProfile && chName.trim()) saveNickname(chName); startDaily(); }} />
+        )}
+        {mode === "daily" && progress && !dailyDone && chToday && challenge && (
+          <p className="w-full text-center text-sm text-muted -mb-2">
+            Beat {challenge.name}: <span className="text-paper font-mono">{challenge.moves} moves</span> in {formatTime(challenge.timeMs)}.
+          </p>
+        )}
+        {mode === "daily" && !progress && !chToday && (
           <section className="w-full bg-surface border border-rule rounded-xl p-6 text-center space-y-5 animate-rise-in">
             <div className="space-y-1.5">
               <p className="text-xs font-mono text-muted uppercase tracking-wide">
@@ -543,6 +800,15 @@ export const GamePage: React.FC = () => {
 
         {mode === "daily" && progress && dailyDone && (
           <>
+            {chToday && challenge && (
+              <ChallengeResultCard
+                challenge={challenge}
+                mine={cMine}
+                saveFailed={cSaveFailed}
+                onRetrySave={() => cMine && submitMine(cMine)}
+                onChallengeBack={challengeBack}
+              />
+            )}
             <DailyResult
               puzzle={daily}
               progress={progress}
@@ -552,6 +818,19 @@ export const GamePage: React.FC = () => {
               scoreStatus={scoreStatus}
               hasProfile={hasProfile}
               onJoin={() => setShowAuth(true)}
+              challengeSlot={
+                <ChallengeButton
+                  kind="daily"
+                  day={today}
+                  start={daily.start}
+                  target={daily.target}
+                  par={daily.par}
+                  moves={progress.words.length + progress.hints}
+                  hints={progress.hints}
+                  timeMs={progress.finishedMs ?? 0}
+                  memberName={memberName}
+                />
+              }
             />
             <MoreLadders key="more-daily" onPlay={playExtra} suggest={(progress?.hints ?? 0) >= 2 ? "easy" : "medium"} />
             <Leaderboard date={today} par={daily.par} currentPlayerId={userId} refreshKey={leaderboardKey} />
@@ -590,7 +869,8 @@ const DailyResult: React.FC<{
   scoreStatus: "idle" | "saving" | "saved" | "failed";
   hasProfile: boolean;
   onJoin: () => void;
-}> = ({ puzzle, progress, streak, shareState, onShare, scoreStatus, hasProfile, onJoin }) => {
+  challengeSlot?: React.ReactNode;
+}> = ({ puzzle, progress, streak, shareState, onShare, scoreStatus, hasProfile, onJoin, challengeSlot }) => {
   const [countdown, setCountdown] = useState(() => msUntilNextPuzzle());
   useEffect(() => {
     const id = setInterval(() => setCountdown(msUntilNextPuzzle()), 1000);
@@ -644,6 +924,7 @@ const DailyResult: React.FC<{
         {shareState === "copied" ? <Check className="w-4 h-4" /> : <Share2 className="w-4 h-4" />}
         {shareState === "copied" ? "Copied — paste it anywhere" : shareState === "failed" ? "Couldn't copy — try again" : "Share result"}
       </button>
+      {challengeSlot}
 
       <div className="text-center space-y-1.5">
         <p className="text-xs font-mono text-muted">Next ladder in {formatCountdown(countdown)}</p>
